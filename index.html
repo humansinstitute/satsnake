@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" type="image/png" sizes="1024x1024" href="assets/icon-neon.png">
-  <link rel="shortcut icon" type="image/png" sizes="1024x1024" href="assets/icon-neon.png">
+  <link rel="icon" type="image/png" sizes="1024x1024" href="assets/icon-cow-balloon.png">
+  <link rel="shortcut icon" type="image/png" sizes="1024x1024" href="assets/icon-cow-balloon.png">
   <meta name="theme-color" content="#0c0f1a">
-  <title>Hangtime</title>
+  <title>SATS Stack</title>
   <style>
     :root {
       --bg-1: #0c0f1a;
@@ -283,15 +283,15 @@
           <button id="keysNewPlayerBtn" class="nostr-btn">New player</button>
         </div>
       </div>
-      <div class="title">HANGTIME</div>
+      <div class="title">SATS STACK</div>
       <div id="hud">Score: 0</div>
     </div>
     <div class="game-wrap">
       <canvas id="game" width="540" height="900"></canvas>
       <div id="startOverlay" class="overlay visible">
         <div class="overlay-inner">
-          <h3>Hangtime</h3>
-          <p style="color:#cbd5ff;">Catch the updrafts, dodge the storm clouds, and stay aloft.</p>
+          <h3>SATS Stack</h3>
+          <p style="color:#cbd5ff;">Stack the blocks and complete lines to earn SATS!</p>
           <div class="start-overlay-actions">
             <button id="startGameBtn" class="start-btn">Start Game</button>
             <button class="start-login-btn nostrLoginBtn">Login with NIP-07</button>
@@ -305,7 +305,7 @@
         <div class="overlay-inner">
           <h3>Game Over</h3>
           <p id="overlayScore">Score: —</p>
-          <p style="color:#cbd5ff;">Distance flown: <span id="overlayDistance">0m</span></p>
+          <p style="color:#cbd5ff;">Lines cleared: <span id="overlayLines">0</span></p>
           <div class="btn-row">
             <button id="overlayRestartBtn">Start Game</button>
             <button id="overlayPostBtn">Post score to Nostr</button>
@@ -318,7 +318,7 @@
       </div>
     </div>
     <div class="footer">
-      Steer the glider with <strong>A/D</strong> or <strong>←/→</strong>. Collect energy orbs, avoid hazards. Press <strong>R</strong> to restart.
+      Move: <strong>←/→</strong> or <strong>A/D</strong> | Rotate: <strong>↑</strong> or <strong>W</strong> | Soft drop: <strong>↓</strong> or <strong>S</strong> | Hard drop: <strong>Space</strong>
     </div>
   </div>
   <div id="keysModal">
@@ -344,76 +344,70 @@
     const canvas = document.getElementById("game");
     const ctx = canvas.getContext("2d");
     const hud = document.getElementById("hud");
-    const palette = {
-      skyTop: "#d4f0ff",
-      skyBottom: "#8fc7ff",
-      trail: "rgba(90,245,240,0.08)",
-      ridge: "rgba(12, 20, 46, 0.9)",
-      ridgeGlow: "rgba(26, 48, 84, 0.45)",
-      glider: "#f5d147",
-      gliderTrim: "#ff8c32",
-      pilot: "#1c203b",
-      cowBody: "#f7fbff",
-      cowSpot: "#232644",
-      cowWing: "#5af5f0",
-      cowHorn: "#f5d147",
-      cowEye: "#0a0d1c",
-      powerEnergy: "#52f58a",
-      powerWind: "#5af5f0",
-      powerShield: "#ffd25a",
-      powerLaser: "#ff6af0",
-      laserBeam: "rgba(255, 106, 240, 0.55)",
-    };
 
-    const input = { left: false, right: false, restart: false };
-    const rand = (min, max) => Math.random() * (max - min) + min;
-    const world = {
+    // Tetris grid configuration
+    const COLS = 10;
+    const ROWS = 20;
+    const CELL_SIZE = Math.floor(canvas.width / COLS);
+    const GRID_OFFSET_X = (canvas.width - COLS * CELL_SIZE) / 2;
+    const GRID_OFFSET_Y = canvas.height - ROWS * CELL_SIZE - 20;
+
+    // Tetromino shapes and colors
+    const SHAPES = {
+      I: { blocks: [[0,0],[1,0],[2,0],[3,0]], color: "#5af5f0" },
+      O: { blocks: [[0,0],[1,0],[0,1],[1,1]], color: "#f5d147" },
+      T: { blocks: [[1,0],[0,1],[1,1],[2,1]], color: "#a855f7" },
+      S: { blocks: [[1,0],[2,0],[0,1],[1,1]], color: "#52f58a" },
+      Z: { blocks: [[0,0],[1,0],[1,1],[2,1]], color: "#ff6b6b" },
+      J: { blocks: [[0,0],[0,1],[1,1],[2,1]], color: "#4d96ff" },
+      L: { blocks: [[2,0],[0,1],[1,1],[2,1]], color: "#ff8c32" }
+    };
+    const SHAPE_NAMES = Object.keys(SHAPES);
+
+    // Game state
+    const game = {
       started: false,
       gameOver: false,
-      postedScore: false,
+      paused: false,
       score: 0,
-      distance: 0,
-      lives: 3,
-      maxLives: 5,
-      elapsedTime: 0,
-      baseScrollSpeed: 180,
-      scrollSpeed: 180,
-      scrollOffset: 0,
-      nextObstacle: 1.4,
-      nextPowerUp: 4,
+      lines: 0,
+      level: 1,
+      grid: [],
+      currentPiece: null,
+      nextPiece: null,
+      dropTimer: 0,
+      dropInterval: 1000,
+      clearingLines: [],
+      clearFlashTimer: 0,
+      satsFlashAlpha: 0,
+      satsFlashY: 0
     };
 
-    const player = {
-      x: canvas.width / 2,
-      y: canvas.height * 0.78,
-      w: 90,
-      h: 26,
-      vx: 0,
-      speed: 320,
-      tilt: 0,
-      invuln: 0,
-      boostTimer: 0,
-      laserTimer: 0,
-      shieldTimer: 0,
+    // Input handling
+    const input = {
+      left: false,
+      right: false,
+      down: false,
+      rotate: false,
+      hardDrop: false,
+      moveTimer: 0,
+      moveDelay: 100,
+      initialMoveDelay: 200
     };
 
-    const obstacles = [];
-    const powerUps = [];
-
+    // DOM elements
     const startOverlay = document.getElementById("startOverlay");
     const startGameBtn = document.getElementById("startGameBtn");
     const overlay = document.getElementById("gameOverlay");
     const overlayScore = document.getElementById("overlayScore");
-    const overlayDistance = document.getElementById("overlayDistance");
+    const overlayLines = document.getElementById("overlayLines");
     const overlayRestartBtn = document.getElementById("overlayRestartBtn");
     const overlayPostBtn = document.getElementById("overlayPostBtn");
     const overlayStatus = document.getElementById("overlayStatus");
-
     const frameEl = document.querySelector(".frame");
     const headerEl = document.querySelector(".header");
     const footerEl = document.querySelector(".footer");
     const gameWrap = document.querySelector(".game-wrap");
-    let pointerDown = false;
 
     function resizeGameView() {
       const baseW = canvas.width;
@@ -426,98 +420,361 @@
       const paddingY = parseFloat(frameStyle.paddingTop) + parseFloat(frameStyle.paddingBottom);
       const paddingX = parseFloat(frameStyle.paddingLeft) + parseFloat(frameStyle.paddingRight);
       const borderY = parseFloat(frameStyle.borderTopWidth) + parseFloat(frameStyle.borderBottomWidth);
-      const borderX = parseFloat(frameStyle.borderLeftWidth) + parseFloat(frameStyle.borderRightWidth);
       const gutter = 12;
-
-      const availableHeight = Math.max(
-        320,
-        viewportH - headerH - footerH - paddingY - borderY - gutter
-      );
-      const availableWidth = Math.max(
-        320,
-        Math.min(frameEl.clientWidth - paddingX, viewportW - paddingX) - gutter
-      );
-
+      const availableHeight = Math.max(320, viewportH - headerH - footerH - paddingY - borderY - gutter);
+      const availableWidth = Math.max(320, Math.min(frameEl.clientWidth - paddingX, viewportW - paddingX) - gutter);
       let targetHeight = Math.min(baseH, availableHeight);
       let targetWidth = targetHeight * (baseW / baseH);
-
       if (targetWidth > availableWidth) {
         targetWidth = availableWidth;
         targetHeight = targetWidth * (baseH / baseW);
       }
-
       canvas.style.width = `${targetWidth}px`;
       canvas.style.height = `${targetHeight}px`;
       gameWrap.style.width = `${targetWidth}px`;
       gameWrap.style.height = `${targetHeight}px`;
     }
 
-    const keys = {
-      ArrowLeft: "left",
-      ArrowRight: "right",
-      a: "left",
-      d: "right",
-      A: "left",
-      D: "right",
-    };
-
+    // Keyboard controls
     window.addEventListener("keydown", (e) => {
-      if (keys[e.key]) input[keys[e.key]] = true;
-      if (e.key === "r" || e.key === "R") input.restart = true;
+      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
+        if (!input.left) { input.left = true; input.moveTimer = -input.initialMoveDelay; movePiece(-1, 0); }
+      }
+      if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
+        if (!input.right) { input.right = true; input.moveTimer = -input.initialMoveDelay; movePiece(1, 0); }
+      }
+      if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") {
+        input.down = true;
+      }
+      if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") {
+        if (!input.rotate) { input.rotate = true; rotatePiece(); }
+      }
+      if (e.key === " ") {
+        if (!input.hardDrop) { input.hardDrop = true; hardDrop(); }
+        e.preventDefault();
+      }
+      if (e.key === "r" || e.key === "R") {
+        if (game.gameOver) resetGame();
+      }
     });
+
     window.addEventListener("keyup", (e) => {
-      if (keys[e.key]) input[keys[e.key]] = false;
+      if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") input.left = false;
+      if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") input.right = false;
+      if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") input.down = false;
+      if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") input.rotate = false;
+      if (e.key === " ") input.hardDrop = false;
     });
 
-    function setPointerMove(clientX) {
-      const isLeft = clientX < window.innerWidth * 0.5;
-      input.left = isLeft;
-      input.right = !isLeft;
-    }
-
-    function clearPointerMove() {
-      pointerDown = false;
-      input.left = false;
-      input.right = false;
-    }
-
-    gameWrap.addEventListener("pointerdown", (e) => {
-      pointerDown = true;
-      setPointerMove(e.clientX);
+    // Touch controls
+    let touchStartX = 0, touchStartY = 0, touchMoved = false;
+    gameWrap.addEventListener("touchstart", (e) => {
+      touchStartX = e.touches[0].clientX;
+      touchStartY = e.touches[0].clientY;
+      touchMoved = false;
+    });
+    gameWrap.addEventListener("touchmove", (e) => {
+      const dx = e.touches[0].clientX - touchStartX;
+      const dy = e.touches[0].clientY - touchStartY;
+      if (Math.abs(dx) > 30 && !touchMoved) {
+        movePiece(dx > 0 ? 1 : -1, 0);
+        touchStartX = e.touches[0].clientX;
+        touchMoved = true;
+      }
+      if (dy > 50 && !touchMoved) {
+        hardDrop();
+        touchMoved = true;
+      }
       e.preventDefault();
+    }, { passive: false });
+    gameWrap.addEventListener("touchend", (e) => {
+      if (!touchMoved) rotatePiece();
     });
 
-    window.addEventListener("pointermove", (e) => {
-      if (!pointerDown) return;
-      setPointerMove(e.clientX);
-    });
+    function initGrid() {
+      game.grid = [];
+      for (let y = 0; y < ROWS; y++) {
+        game.grid[y] = [];
+        for (let x = 0; x < COLS; x++) {
+          game.grid[y][x] = null;
+        }
+      }
+    }
 
-    window.addEventListener("pointerup", clearPointerMove);
-    window.addEventListener("pointercancel", clearPointerMove);
-    window.addEventListener("pointerleave", clearPointerMove);
+    function createPiece(shapeName) {
+      const shape = SHAPES[shapeName];
+      return {
+        shape: shapeName,
+        blocks: shape.blocks.map(b => [...b]),
+        color: shape.color,
+        x: Math.floor(COLS / 2) - 2,
+        y: 0
+      };
+    }
 
-    function setupWorldState() {
-      world.postedScore = false;
-      world.score = 0;
-      world.distance = 0;
-      world.lives = 3;
-      world.gameOver = false;
-      world.elapsedTime = 0;
-      world.scrollSpeed = world.baseScrollSpeed;
-      world.scrollOffset = 0;
-      world.nextObstacle = 0.8;
-      world.nextPowerUp = 4;
-      player.x = canvas.width / 2;
-      player.y = canvas.height * 0.78;
-      player.vx = 0;
-      player.tilt = 0;
-      player.invuln = 0;
-      player.boostTimer = 0;
-      player.laserTimer = 0;
-      player.shieldTimer = 0;
-      obstacles.length = 0;
-      powerUps.length = 0;
-      if (overlayStatus) overlayStatus.textContent = "";
+    function randomPiece() {
+      const name = SHAPE_NAMES[Math.floor(Math.random() * SHAPE_NAMES.length)];
+      return createPiece(name);
+    }
+
+    function spawnPiece() {
+      game.currentPiece = game.nextPiece || randomPiece();
+      game.nextPiece = randomPiece();
+      game.currentPiece.x = Math.floor(COLS / 2) - 1;
+      game.currentPiece.y = 0;
+      if (!isValidPosition(game.currentPiece, 0, 0)) {
+        game.gameOver = true;
+        showGameOver();
+      }
+    }
+
+    function isValidPosition(piece, offsetX, offsetY) {
+      for (const [bx, by] of piece.blocks) {
+        const nx = piece.x + bx + offsetX;
+        const ny = piece.y + by + offsetY;
+        if (nx < 0 || nx >= COLS || ny >= ROWS) return false;
+        if (ny >= 0 && game.grid[ny][nx]) return false;
+      }
+      return true;
+    }
+
+    function movePiece(dx, dy) {
+      if (!game.currentPiece || game.gameOver || game.clearingLines.length > 0) return false;
+      if (isValidPosition(game.currentPiece, dx, dy)) {
+        game.currentPiece.x += dx;
+        game.currentPiece.y += dy;
+        return true;
+      }
+      return false;
+    }
+
+    function rotatePiece() {
+      if (!game.currentPiece || game.gameOver || game.clearingLines.length > 0) return;
+      const piece = game.currentPiece;
+      if (piece.shape === "O") return;
+      const rotated = piece.blocks.map(([x, y]) => [-y + 1, x]);
+      const original = piece.blocks;
+      piece.blocks = rotated;
+      // Wall kicks
+      const kicks = [0, -1, 1, -2, 2];
+      for (const kick of kicks) {
+        if (isValidPosition(piece, kick, 0)) {
+          piece.x += kick;
+          return;
+        }
+      }
+      piece.blocks = original;
+    }
+
+    function hardDrop() {
+      if (!game.currentPiece || game.gameOver || game.clearingLines.length > 0) return;
+      let dropped = 0;
+      while (movePiece(0, 1)) dropped++;
+      game.score += dropped * 2;
+      lockPiece();
+    }
+
+    function lockPiece() {
+      if (!game.currentPiece) return;
+      for (const [bx, by] of game.currentPiece.blocks) {
+        const gx = game.currentPiece.x + bx;
+        const gy = game.currentPiece.y + by;
+        if (gy >= 0 && gy < ROWS && gx >= 0 && gx < COLS) {
+          game.grid[gy][gx] = game.currentPiece.color;
+        }
+      }
+      checkLines();
+      spawnPiece();
+    }
+
+    function checkLines() {
+      game.clearingLines = [];
+      for (let y = ROWS - 1; y >= 0; y--) {
+        if (game.grid[y].every(cell => cell !== null)) {
+          game.clearingLines.push(y);
+        }
+      }
+      if (game.clearingLines.length > 0) {
+        game.clearFlashTimer = 500;
+        game.satsFlashAlpha = 1;
+        game.satsFlashY = game.clearingLines[Math.floor(game.clearingLines.length / 2)];
+        // Score based on lines cleared
+        const lineScores = [0, 100, 300, 500, 800];
+        game.score += (lineScores[game.clearingLines.length] || 800) * game.level;
+        game.lines += game.clearingLines.length;
+        game.level = Math.floor(game.lines / 10) + 1;
+        game.dropInterval = Math.max(100, 1000 - (game.level - 1) * 80);
+      }
+    }
+
+    function clearCompletedLines() {
+      // Sort descending and remove all lines first
+      const sortedLines = [...game.clearingLines].sort((a, b) => b - a);
+      for (const y of sortedLines) {
+        game.grid.splice(y, 1);
+      }
+      // Then add empty rows at the top
+      for (let i = 0; i < sortedLines.length; i++) {
+        game.grid.unshift(new Array(COLS).fill(null));
+      }
+      game.clearingLines = [];
+    }
+
+    function drawBackground() {
+      // Dark gradient background
+      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      gradient.addColorStop(0, "#0c0f1a");
+      gradient.addColorStop(1, "#1a1f33");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    function drawGrid() {
+      // Draw grid background
+      ctx.fillStyle = "rgba(20, 25, 40, 0.9)";
+      ctx.fillRect(GRID_OFFSET_X, GRID_OFFSET_Y, COLS * CELL_SIZE, ROWS * CELL_SIZE);
+
+      // Draw grid lines
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= COLS; x++) {
+        ctx.beginPath();
+        ctx.moveTo(GRID_OFFSET_X + x * CELL_SIZE, GRID_OFFSET_Y);
+        ctx.lineTo(GRID_OFFSET_X + x * CELL_SIZE, GRID_OFFSET_Y + ROWS * CELL_SIZE);
+        ctx.stroke();
+      }
+      for (let y = 0; y <= ROWS; y++) {
+        ctx.beginPath();
+        ctx.moveTo(GRID_OFFSET_X, GRID_OFFSET_Y + y * CELL_SIZE);
+        ctx.lineTo(GRID_OFFSET_X + COLS * CELL_SIZE, GRID_OFFSET_Y + y * CELL_SIZE);
+        ctx.stroke();
+      }
+
+      // Draw border
+      ctx.strokeStyle = "#5af5f0";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(GRID_OFFSET_X - 2, GRID_OFFSET_Y - 2, COLS * CELL_SIZE + 4, ROWS * CELL_SIZE + 4);
+    }
+
+    function drawCell(x, y, color, flash = false) {
+      const px = GRID_OFFSET_X + x * CELL_SIZE;
+      const py = GRID_OFFSET_Y + y * CELL_SIZE;
+      const padding = 2;
+
+      if (flash) {
+        ctx.fillStyle = "#ffffff";
+      } else {
+        ctx.fillStyle = color;
+      }
+      ctx.fillRect(px + padding, py + padding, CELL_SIZE - padding * 2, CELL_SIZE - padding * 2);
+
+      // 3D effect
+      if (!flash) {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.3)";
+        ctx.fillRect(px + padding, py + padding, CELL_SIZE - padding * 2, 4);
+        ctx.fillRect(px + padding, py + padding, 4, CELL_SIZE - padding * 2);
+        ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
+        ctx.fillRect(px + CELL_SIZE - padding - 4, py + padding, 4, CELL_SIZE - padding * 2);
+        ctx.fillRect(px + padding, py + CELL_SIZE - padding - 4, CELL_SIZE - padding * 2, 4);
+      }
+    }
+
+    function drawLockedBlocks() {
+      for (let y = 0; y < ROWS; y++) {
+        const isClearing = game.clearingLines.includes(y);
+        const flash = isClearing && Math.floor(game.clearFlashTimer / 50) % 2 === 0;
+        for (let x = 0; x < COLS; x++) {
+          if (game.grid[y][x]) {
+            drawCell(x, y, game.grid[y][x], flash);
+          }
+        }
+      }
+    }
+
+    function drawCurrentPiece() {
+      if (!game.currentPiece || game.clearingLines.length > 0) return;
+
+      // Draw ghost piece
+      let ghostY = game.currentPiece.y;
+      while (isValidPosition(game.currentPiece, 0, ghostY - game.currentPiece.y + 1)) {
+        ghostY++;
+      }
+      ctx.globalAlpha = 0.3;
+      for (const [bx, by] of game.currentPiece.blocks) {
+        const gx = game.currentPiece.x + bx;
+        const gy = ghostY + by;
+        if (gy >= 0) {
+          drawCell(gx, gy, game.currentPiece.color);
+        }
+      }
+      ctx.globalAlpha = 1;
+
+      // Draw actual piece
+      for (const [bx, by] of game.currentPiece.blocks) {
+        const gx = game.currentPiece.x + bx;
+        const gy = game.currentPiece.y + by;
+        if (gy >= 0) {
+          drawCell(gx, gy, game.currentPiece.color);
+        }
+      }
+    }
+
+    function drawNextPiece() {
+      if (!game.nextPiece) return;
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "14px 'Press Start 2P', monospace";
+      ctx.fillText("NEXT", GRID_OFFSET_X + COLS * CELL_SIZE + 20, GRID_OFFSET_Y + 20);
+
+      const previewX = GRID_OFFSET_X + COLS * CELL_SIZE + 30;
+      const previewY = GRID_OFFSET_Y + 40;
+      const previewSize = 20;
+
+      for (const [bx, by] of game.nextPiece.blocks) {
+        ctx.fillStyle = game.nextPiece.color;
+        ctx.fillRect(previewX + bx * previewSize, previewY + by * previewSize, previewSize - 2, previewSize - 2);
+      }
+    }
+
+    function drawSatsFlash() {
+      if (game.satsFlashAlpha <= 0) return;
+
+      const y = GRID_OFFSET_Y + game.satsFlashY * CELL_SIZE + CELL_SIZE / 2;
+
+      ctx.save();
+      ctx.globalAlpha = game.satsFlashAlpha;
+      ctx.font = "bold 48px 'Press Start 2P', monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      // Glow effect
+      ctx.shadowColor = "#f5d147";
+      ctx.shadowBlur = 30;
+      ctx.fillStyle = "#f5d147";
+      ctx.fillText("SATS!", canvas.width / 2, y);
+
+      // White outline
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 2;
+      ctx.strokeText("SATS!", canvas.width / 2, y);
+
+      ctx.restore();
+    }
+
+    function setupGame() {
+      initGrid();
+      game.score = 0;
+      game.lines = 0;
+      game.level = 1;
+      game.dropInterval = 1000;
+      game.dropTimer = 0;
+      game.clearingLines = [];
+      game.clearFlashTimer = 0;
+      game.satsFlashAlpha = 0;
+      game.gameOver = false;
+      game.currentPiece = null;
+      game.nextPiece = null;
+      spawnPiece();
     }
 
     function hideStartOverlay() {
@@ -525,375 +782,16 @@
     }
 
     function startGame() {
-      if (world.started) return;
+      if (game.started) return;
       hideStartOverlay();
       resetGame();
     }
 
     function resetGame() {
-      world.gameOver = false;
-      world.started = true;
-      setupWorldState();
+      game.started = true;
+      game.gameOver = false;
+      setupGame();
       if (overlay) overlay.style.display = "none";
-    }
-
-    function clamp(value, min, max) {
-      return Math.max(min, Math.min(max, value));
-    }
-
-    const lerp = (from, to, t) => from + (to - from) * clamp(t, 0, 1);
-
-    function drawRoundedRect(x, y, w, h, r) {
-      const radius = Math.min(r, w / 2, h / 2);
-      ctx.beginPath();
-      ctx.moveTo(x + radius, y);
-      ctx.lineTo(x + w - radius, y);
-      ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
-      ctx.lineTo(x + w, y + h - radius);
-      ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
-      ctx.lineTo(x + radius, y + h);
-      ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
-      ctx.lineTo(x, y + radius);
-      ctx.quadraticCurveTo(x, y, x + radius, y);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    function circleRectCollision(circle, rect) {
-      const closestX = clamp(circle.x, rect.x, rect.x + rect.w);
-      const closestY = clamp(circle.y, rect.y, rect.y + rect.h);
-      const dx = circle.x - closestX;
-      const dy = circle.y - closestY;
-      return dx * dx + dy * dy <= circle.radius * circle.radius;
-    }
-
-    function drawBackground() {
-      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
-      gradient.addColorStop(0, palette.skyTop);
-      gradient.addColorStop(1, palette.skyBottom);
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-      const band = 70;
-      const offset = world.scrollOffset % band;
-      ctx.strokeStyle = palette.trail;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      for (let y = -offset; y < canvas.height; y += band) {
-        ctx.moveTo(0, y);
-        ctx.lineTo(canvas.width, y);
-      }
-      ctx.stroke();
-
-      ctx.fillStyle = palette.ridgeGlow;
-      ctx.fillRect(0, canvas.height - 110, canvas.width, 110);
-
-      ctx.fillStyle = palette.ridge;
-      for (let i = 0; i < 3; i++) {
-        const height = 70 + i * 20;
-        const baseY = canvas.height - height;
-        const phase = (world.scrollOffset * (0.12 + i * 0.02) + i * 90) % (canvas.width * 2);
-        ctx.beginPath();
-        ctx.moveTo(-canvas.width + phase, canvas.height);
-        ctx.lineTo(phase - canvas.width * 0.5, baseY);
-        ctx.lineTo(phase + canvas.width * 0.2, canvas.height);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-
-    function drawPowerUps() {
-      powerUps.forEach((p) => {
-        ctx.save();
-        ctx.translate(p.x + p.size / 2, p.y + p.size / 2);
-        ctx.fillStyle = p.color;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.size / 2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "rgba(12, 15, 26, 0.35)";
-        ctx.lineWidth = 4;
-        ctx.stroke();
-        ctx.restore();
-      });
-    }
-
-    function drawObstacles() {
-      obstacles.forEach(drawCow);
-    }
-
-    function drawLaserBeam() {
-      if (player.laserTimer <= 0) return;
-      const beamWidth = 32;
-      const beamLeft = player.x - beamWidth / 2;
-      const beamHeight = Math.max(40, player.y - player.h * 0.4);
-      const alpha = clamp(player.laserTimer / 2, 0, 1);
-      const gradient = ctx.createLinearGradient(player.x, 0, player.x, beamHeight);
-      gradient.addColorStop(0, "rgba(255,255,255,0)");
-      gradient.addColorStop(0.2, `rgba(255,255,255,${0.25 * alpha})`);
-      const beamColor = `rgba(255,106,240,${0.35 + alpha * 0.35})`;
-      gradient.addColorStop(1, beamColor);
-      ctx.save();
-      ctx.globalCompositeOperation = "lighter";
-      ctx.fillStyle = gradient;
-      ctx.fillRect(beamLeft, 0, beamWidth, beamHeight);
-      ctx.restore();
-    }
-
-    function drawCow(obs) {
-      ctx.save();
-      const centerX = obs.x + obs.w / 2;
-      const centerY = obs.y + obs.h / 2;
-      const bob = Math.sin(world.scrollOffset * 0.03 + obs.phase) * 4;
-      ctx.translate(centerX, centerY + bob);
-
-      const bodyW = obs.w * 0.75;
-      const bodyH = obs.h * 0.55;
-      ctx.fillStyle = palette.cowBody;
-      drawRoundedRect(-bodyW / 2, -bodyH / 2, bodyW, bodyH, 20);
-
-      ctx.fillStyle = palette.cowSpot;
-      obs.spots.forEach((spot) => {
-        ctx.beginPath();
-        ctx.ellipse(spot.x * bodyW * 0.5, spot.y * bodyH * 0.5, spot.size * bodyW, spot.size * bodyH, spot.rot, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      // head
-      const headW = bodyW * 0.45;
-      const headH = bodyH * 0.7;
-      ctx.fillStyle = palette.cowBody;
-      drawRoundedRect(bodyW / 2 - headW * 0.3, -headH / 2, headW, headH, 14);
-
-      // muzzle
-      ctx.fillStyle = "#f5d8c8";
-      drawRoundedRect(bodyW / 2, -headH * 0.25, headW * 0.5, headH * 0.5, 10);
-
-      // horns
-      ctx.fillStyle = palette.cowHorn;
-      ctx.fillRect(bodyW / 2 + headW * 0.4, -headH * 0.5, 6, 14);
-      ctx.fillRect(bodyW / 2 + headW * 0.25, -headH * 0.5, 6, 14);
-
-      // eyes
-      ctx.fillStyle = palette.cowEye;
-      ctx.beginPath();
-      ctx.arc(bodyW / 2 + headW * 0.15, -headH * 0.05, 4, 0, Math.PI * 2);
-      ctx.arc(bodyW / 2 + headW * 0.32, -headH * 0.05, 4, 0, Math.PI * 2);
-      ctx.fill();
-
-      // legs
-      ctx.fillStyle = palette.cowBody;
-      for (let i = -1; i <= 1; i += 2) {
-        ctx.fillRect(i * bodyW * 0.2 - 3, bodyH / 2 - 4, 6, 18);
-      }
-      ctx.restore();
-    }
-
-    function drawPlayer() {
-      ctx.save();
-      ctx.translate(player.x, player.y);
-      ctx.rotate(player.tilt);
-      const glowAlpha = player.invuln > 0 ? 0.6 : 0.3;
-      ctx.fillStyle = `rgba(90,245,240,${glowAlpha})`;
-      ctx.beginPath();
-      ctx.ellipse(0, 10, player.w * 0.6, player.h, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.fillStyle = palette.glider;
-      ctx.beginPath();
-      ctx.moveTo(-player.w * 0.6, 0);
-      ctx.lineTo(player.w * 0.6, 0);
-      ctx.lineTo(0, player.h);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = palette.gliderTrim;
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(-player.w * 0.55, 0);
-      ctx.lineTo(0, player.h - 4);
-      ctx.lineTo(player.w * 0.55, 0);
-      ctx.stroke();
-
-      ctx.fillStyle = palette.pilot;
-      ctx.beginPath();
-      ctx.arc(0, player.h * 0.2, player.h * 0.35, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillRect(-6, player.h * 0.2, 12, player.h * 0.7);
-
-      if (player.laserTimer > 0) {
-        ctx.fillStyle = palette.powerLaser;
-        ctx.beginPath();
-        ctx.arc(-3, player.h * 0.1, 3, 0, Math.PI * 2);
-        ctx.arc(3, player.h * 0.1, 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      if (player.shieldTimer > 0) {
-      ctx.strokeStyle = palette.powerShield;
-        ctx.lineWidth = 3;
-        ctx.globalAlpha = 0.6;
-        ctx.beginPath();
-        ctx.ellipse(0, player.h * 0.1, player.w * 0.55, player.h * 1.1, 0, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      }
-      ctx.restore();
-    }
-
-    function spawnObstacle() {
-      const w = rand(65, 120);
-      const h = rand(50, 80);
-      const x = rand(30, canvas.width - w - 30);
-      const spots = Array.from({ length: 3 }, () => ({
-        x: rand(-0.4, 0.4),
-        y: rand(-0.3, 0.3),
-        size: rand(0.08, 0.18),
-        rot: rand(0, Math.PI),
-      }));
-      obstacles.push({
-        x,
-        y: -h,
-        w,
-        h,
-        speed: world.scrollSpeed + rand(-20, 40),
-        phase: Math.random() * Math.PI * 2,
-        spots,
-      });
-    }
-
-    function spawnPowerUp() {
-      const roll = Math.random();
-      let type;
-      if (roll < 0.35) type = "energy";
-      else if (roll < 0.6) type = "wind";
-      else if (roll < 0.8) type = "shield";
-      else type = "laser";
-      const size = 30;
-      const colors = {
-        energy: palette.powerEnergy,
-        wind: palette.powerWind,
-        shield: palette.powerShield,
-        laser: palette.powerLaser,
-      };
-      powerUps.push({
-        type,
-        x: rand(40, canvas.width - size - 40),
-        y: -size,
-        size,
-        speed: world.scrollSpeed * 0.8,
-        color: colors[type] || palette.powerEnergy,
-      });
-    }
-
-    function applyPowerUp(power) {
-      switch (power.type) {
-        case "energy":
-          world.lives = clamp(world.lives + 1, 0, world.maxLives);
-          world.score += 150;
-          notify("Energy orb collected!");
-          break;
-        case "wind":
-          player.boostTimer = Math.max(player.boostTimer, 3);
-          world.score += 75;
-          notify("Caught a tailwind!");
-          break;
-        case "shield":
-          player.shieldTimer = Math.max(player.shieldTimer, 2);
-          player.invuln = Math.max(player.invuln, player.shieldTimer);
-          world.score += 60;
-          notify("Shield bubble up!");
-          break;
-        case "laser":
-        default:
-          player.laserTimer = Math.max(player.laserTimer, 2);
-          world.score += 90;
-          notify("Laser eyes charged!");
-          break;
-      }
-    }
-
-    function handlePlayerHit() {
-      if (player.shieldTimer > 0) {
-        notify("Shield absorbed the hit!");
-        return;
-      }
-      if (player.invuln > 0) return;
-      world.lives -= 1;
-      world.score = Math.max(0, Math.floor(world.score - 120));
-      player.invuln = 1.5;
-      notify("Glider clipped!");
-      if (world.lives <= 0) {
-        world.lives = 0;
-        world.gameOver = true;
-        showGameOver();
-      }
-    }
-
-    function updatePlayer(dt) {
-      const steer = (input.right ? 1 : 0) - (input.left ? 1 : 0);
-      const boost = player.boostTimer > 0 ? 1.3 : 1;
-      player.vx = lerp(player.vx, steer * player.speed * boost, 0.15);
-      player.x = clamp(player.x + player.vx * dt, 40, canvas.width - 40);
-      player.tilt = lerp(player.tilt, steer * 0.4, 0.08);
-      if (player.invuln > 0) {
-        player.invuln = Math.max(0, player.invuln - dt);
-      }
-      if (player.boostTimer > 0) {
-        player.boostTimer = Math.max(0, player.boostTimer - dt);
-      }
-      if (player.laserTimer > 0) {
-        player.laserTimer = Math.max(0, player.laserTimer - dt);
-      }
-      if (player.shieldTimer > 0) {
-        player.shieldTimer = Math.max(0, player.shieldTimer - dt);
-        player.invuln = Math.max(player.invuln, player.shieldTimer);
-      }
-    }
-
-    function updateObstacles(dt) {
-      const hitCircle = { x: player.x, y: player.y + 6, radius: player.w * 0.35 };
-      const laserActive = player.laserTimer > 0;
-      const beamHalf = 18;
-      const beamLeft = player.x - beamHalf;
-      const beamRight = player.x + beamHalf;
-      const beamBottom = player.y - player.h * 0.3;
-      for (let i = obstacles.length - 1; i >= 0; i--) {
-        const obs = obstacles[i];
-        obs.y += (world.scrollSpeed + obs.speed * 0.25) * dt;
-        if (obs.y > canvas.height + obs.h) {
-          obstacles.splice(i, 1);
-          continue;
-        }
-        if (laserActive && obs.y < beamBottom && obs.y + obs.h > 0) {
-          const overlapsBeam = obs.x < beamRight && obs.x + obs.w > beamLeft;
-          if (overlapsBeam) {
-            obstacles.splice(i, 1);
-            world.score += 90;
-            continue;
-          }
-        }
-        if (circleRectCollision(hitCircle, obs)) {
-          obstacles.splice(i, 1);
-          handlePlayerHit();
-        }
-      }
-    }
-
-    function updatePowerUps(dt) {
-      const hitCircle = { x: player.x, y: player.y + 6, radius: player.w * 0.35 };
-      for (let i = powerUps.length - 1; i >= 0; i--) {
-        const power = powerUps[i];
-        power.y += (world.scrollSpeed + power.speed) * dt * 0.5;
-        if (power.y > canvas.height + power.size) {
-          powerUps.splice(i, 1);
-          continue;
-        }
-        const rect = { x: power.x, y: power.y, w: power.size, h: power.size };
-        if (circleRectCollision(hitCircle, rect)) {
-          applyPowerUp(power);
-          powerUps.splice(i, 1);
-        }
-      }
     }
 
     const notify = (msg) => {
@@ -908,8 +806,8 @@
 
     function showGameOver() {
       if (!overlay) return;
-      overlayScore.textContent = `Score: ${Math.floor(world.score)}`;
-      overlayDistance.textContent = `${Math.floor(world.distance)}m`;
+      overlayScore.textContent = `Score: ${game.score}`;
+      overlayLines.textContent = `${game.lines}`;
       overlayStatus.textContent = "";
       overlay.style.display = "flex";
     }
@@ -921,16 +819,14 @@
       }
       const preview = window.NostrPost?.formatScoreContent
         ? window.NostrPost.formatScoreContent({
-            score: Math.floor(world.score),
+            score: game.score,
             baseUrl: window.location.origin,
           })
-        : `I glided ${Math.floor(world.distance)}m in Hangtime!\nScore: ${Math.floor(
-            world.score
-          )}\n\nAt ${window.location.origin}`;
+        : `I scored ${game.score} SATS in SATS Stack!\nLines cleared: ${game.lines}\nLevel: ${game.level}\n\nAt ${window.location.origin}`;
       if (!confirm(`Post this to Nostr?\n\n${preview}`)) return;
       try {
         const res = await window.NostrPost.publishScore({
-          score: Math.floor(world.score),
+          score: game.score,
           baseUrl: window.location.origin,
         });
         overlayStatus.textContent = `Posted via ${res.signerMode || "nostr"}`;
@@ -943,86 +839,79 @@
 
     let lastTime = performance.now();
     function loop(now) {
-      const dt = Math.min(0.03, (now - lastTime) / 1000);
+      const dt = now - lastTime;
       lastTime = now;
 
-      if (world.started && !world.gameOver) {
-        world.elapsedTime += dt;
-        world.scrollSpeed = clamp(
-          world.baseScrollSpeed + world.distance * 0.08 + (player.boostTimer > 0 ? 40 : 0),
-          world.baseScrollSpeed,
-          420
-        );
-        world.scrollOffset = (world.scrollOffset + world.scrollSpeed * dt) % 500;
-        world.distance += world.scrollSpeed * dt * 0.3;
-        world.score += world.scrollSpeed * dt * 0.25;
+      if (game.started && !game.gameOver) {
+        // Handle line clearing animation
+        if (game.clearingLines.length > 0) {
+          game.clearFlashTimer -= dt;
+          game.satsFlashAlpha = Math.max(0, game.satsFlashAlpha - dt / 500);
+          if (game.clearFlashTimer <= 0) {
+            clearCompletedLines();
+          }
+        } else {
+          // Handle continuous movement
+          if (input.left || input.right) {
+            input.moveTimer += dt;
+            if (input.moveTimer >= input.moveDelay) {
+              input.moveTimer = 0;
+              if (input.left) movePiece(-1, 0);
+              if (input.right) movePiece(1, 0);
+            }
+          }
 
-        world.nextObstacle -= dt;
-        if (world.nextObstacle <= 0) {
-          spawnObstacle();
-          const spacing = clamp(2.2 - world.distance * 0.0015, 0.8, 1.8);
-          world.nextObstacle = rand(spacing * 0.9, spacing * 1.3);
+          // Handle drop
+          const dropSpeed = input.down ? game.dropInterval / 10 : game.dropInterval;
+          game.dropTimer += dt;
+          if (game.dropTimer >= dropSpeed) {
+            game.dropTimer = 0;
+            if (!movePiece(0, 1)) {
+              lockPiece();
+            }
+          }
         }
-
-        world.nextPowerUp -= dt;
-        if (world.nextPowerUp <= 0) {
-          spawnPowerUp();
-          world.nextPowerUp = rand(5, 8);
-        }
-
-        updatePlayer(dt);
-        updateObstacles(dt);
-        updatePowerUps(dt);
-      } else if (world.gameOver && input.restart) {
-        resetGame();
-      } else if (!world.started && input.restart) {
-        startGame();
       }
-      input.restart = false;
 
+      // Draw
       drawBackground();
-      drawObstacles();
-      drawLaserBeam();
-      drawPowerUps();
-      drawPlayer();
+      drawGrid();
+      drawLockedBlocks();
+      drawCurrentPiece();
+      drawNextPiece();
+      drawSatsFlash();
 
-      const points = Math.floor(world.score);
-      const distance = Math.floor(world.distance);
-      const speed = Math.floor(world.scrollSpeed);
-      hud.textContent = `Points: ${points} | Speed: ${speed} | Lives: ${world.lives} | Distance: ${distance}m`;
+      // Update HUD
+      hud.textContent = `Score: ${game.score} | Lines: ${game.lines} | Level: ${game.level}`;
 
-      if (world.gameOver) {
-        ctx.fillStyle = "rgba(8, 10, 20, 0.75)";
+      // Game over overlay
+      if (game.gameOver && game.started) {
+        ctx.fillStyle = "rgba(8, 10, 20, 0.85)";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.fillStyle = "#f5d100";
         ctx.textAlign = "center";
-        ctx.font = "20px 'Press Start 2P', 'VT323', 'Courier New', monospace";
-        ctx.fillText("STORM DOWN", canvas.width / 2, canvas.height / 2 - 8);
+        ctx.font = "24px 'Press Start 2P', monospace";
+        ctx.fillText("GAME OVER", canvas.width / 2, canvas.height / 2 - 20);
         ctx.fillStyle = "#ffffff";
-        ctx.font = "14px 'Press Start 2P', 'VT323', 'Courier New', monospace";
-        ctx.fillText("Press R to soar again", canvas.width / 2, canvas.height / 2 + 24);
-        showGameOver();
+        ctx.font = "14px 'Press Start 2P', monospace";
+        ctx.fillText("Press R to play again", canvas.width / 2, canvas.height / 2 + 20);
       }
 
       requestAnimationFrame(loop);
     }
-    setupWorldState();
+
+    setupGame();
+    game.started = false;
     resizeGameView();
     window.addEventListener("resize", resizeGameView);
-    if (overlayRestartBtn) {
-      overlayRestartBtn.addEventListener("click", resetGame);
-    }
-    if (overlayPostBtn) {
-      overlayPostBtn.addEventListener("click", postScoreToNostr);
-    }
-    if (startGameBtn) {
-      startGameBtn.addEventListener("click", startGame);
-    }
+    if (overlayRestartBtn) overlayRestartBtn.addEventListener("click", resetGame);
+    if (overlayPostBtn) overlayPostBtn.addEventListener("click", postScoreToNostr);
+    if (startGameBtn) startGameBtn.addEventListener("click", startGame);
     requestAnimationFrame(loop);
   </script>
   <script
     src="https://unpkg.com/nanalytics-tracker@0.1.2/dist/index.global.js"
-    data-site-uuid="5fb2876e-61f5-456c-9010-76283bc8d797"
+    data-site-uuid="e56ec777-89f5-458f-8a81-45646a626d4a"
     data-cvm-pubkey="d8a066f85d621d634e24ee0bf741e27b6436af28782195de8aa90972e310e937"
   ></script>
 </body>
