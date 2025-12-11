@@ -1,13 +1,13 @@
 {
-  "name": "Hangtime",
-  "short_name": "Hangtime",
+  "name": "Snake",
+  "short_name": "Snake",
   "start_url": ".",
   "display": "standalone",
   "background_color": "#0c0f1a",
   "theme_color": "#0c0f1a",
   "icons": [
     {
-      "src": "assets/icon-cow-balloon.png",
+      "src": "assets/icon-neon-snake.png",
       "sizes": "1024x1024",
       "type": "image/png",
       "purpose": "any maskable"
